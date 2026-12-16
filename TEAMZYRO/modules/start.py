@@ -260,6 +260,25 @@ async def start_group_command(client, message):
             pass
 
 
+@app.on_message(filters.command("help"))
+async def help_command(client, message):
+    buttons = find_help_modules()
+    buttons.append(
+        [InlineKeyboardButton("⬅️ Return to Mansion", callback_data="back_to_home")]
+    )
+    text = (
+        "⚙️ <b>🦋 BUTTERFLY MANSION HELP MENU</b>\\n\\n"
+        "<blockquote>Select a target directory below.\\n"
+        "Commands use the prefix: /</blockquote>"
+    )
+    await message.reply_text(
+        text,
+        reply_markup=InlineKeyboardMarkup(buttons),
+        parse_mode=enums.ParseMode.HTML,
+        reply_to_message_id=False,
+    )
+
+
 def find_help_modules():
     buttons = []
     for module_name, module_data in HELP_DATA.items():
