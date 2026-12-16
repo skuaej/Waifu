@@ -33,7 +33,7 @@ def LOGGER(name: str) -> logging.Logger:
 
 # ---------------------------- CONFIGURATION -----------------------------
 from config import (
-    api_id, api_hash, TOKEN, BOT_LOGGING, DATABASE_ID, FORCE_JOIN,
+    api_id, api_hash, TOKEN, BOT_LOGGING, DATABASE_ID, ALT_DATABASE_ID, FORCE_JOIN,
     mongo_url, backup_mongo_url, DB_NAME, SUPPORT_CHAT, UPDATE_CHAT, OWNER_ID,
     MUSJ_JOIN, IMGBB_API_KEY, START_MEDIA, PHOTO_URL, STATS_IMG,P2P_CHANNEL
 ) 
