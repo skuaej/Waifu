@@ -227,11 +227,17 @@ async def migrate_character_images(client, message):
             }},
             array_filters=[{"ch.id": {"$in": [char_id, numeric_id]}}]
         )
+        # Listings may identify the character by char_id even when the
+        # embedded character snapshot has no character.id field.
         await db["p2p_listings"].update_many(
-            {"character.id": {"$in": [char_id, numeric_id]}},
+            {"$or": [
+                {"char_id": {"$in": [char_id, numeric_id]}},
+                {"character.id": {"$in": [char_id, numeric_id]}}
+            ]},
             {"$set": {
                 "character.img_url": bot_file_id,
-                "character.img_url_format": "bot_api"
+                "character.img_url_format": "bot_api",
+                "character.pyrogram_img_url": doc.get("pyrogram_img_url")
             }}
         )
         await status.edit_text(
