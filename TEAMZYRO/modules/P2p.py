@@ -95,7 +95,7 @@ async def sell_character(client, message):
         if char.get("vid_url"):
             msg = await client.send_video(
                 chat_id=chat_id,
-                video=char["vid_url"],
+                video=char.get("pyrogram_vid_url") or char["vid_url"],
                 caption=caption,
                 reply_markup=keyboard,
                 parse_mode=ParseMode.HTML
@@ -103,7 +103,7 @@ async def sell_character(client, message):
         else:
             msg = await client.send_photo(
                 chat_id=chat_id,
-                photo=char.get("img_url"),
+                photo=char.get("pyrogram_img_url") or char.get("img_url"),
                 caption=caption,
                 reply_markup=keyboard,
                 parse_mode=ParseMode.HTML
