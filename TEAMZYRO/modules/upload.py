@@ -191,22 +191,18 @@ async def migrate_character_images(client, message):
         if not downloaded or not os.path.isfile(downloaded):
             raise RuntimeError("Could not download forwarded photo")
 
-        main_id = int(DATABASE_ID) if str(DATABASE_ID).lstrip("-").isdigit() else DATABASE_ID
-        main_copy = await bot.send_photo(
-            chat_id=main_id,
-            photo=FSInputFile(downloaded),
-            caption=f"Character ID: {char_id} | {doc.get('name', 'Unknown')}"
-        )
-        bot_file_id = main_copy.photo[-1].file_id
-
-        # Save an archival duplicate to the alternate character channel.
+        # Save an archival copy to the alternate character channel and use
+        # the Bot API file_id returned by that channel for the catalogue.
         if ALT_DATABASE_ID:
             alt_id = int(ALT_DATABASE_ID) if str(ALT_DATABASE_ID).lstrip("-").isdigit() else ALT_DATABASE_ID
-            await bot.send_photo(
+            archived = await bot.send_photo(
                 chat_id=alt_id,
                 photo=FSInputFile(downloaded),
                 caption=f"Character ID: {char_id} | {doc.get('name', 'Unknown')}"
             )
+            bot_file_id = archived.photo[-1].file_id
+        else:
+            bot_file_id = reply.photo[-1].file_id
 
         await collection.update_one(
             {"_id": doc["_id"]},
