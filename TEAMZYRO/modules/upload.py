@@ -9,7 +9,7 @@ import asyncio
 import tempfile
 from pyrogram import filters
 from aiogram.types import FSInputFile
-from TEAMZYRO import DATABASE_ID, collection, user_collection, db, rarity_map, ZYRO, bot, require_power
+from TEAMZYRO import DATABASE_ID, ALT_DATABASE_ID, collection, user_collection, db, rarity_map, ZYRO, bot, require_power
 from TEAMZYRO.unit.zyro_rarity import get_event_display
 
 WRONG_FORMAT_TEXT = """Wrong ❌ format...
@@ -102,6 +102,11 @@ async def ul_main(client, message):
                 character['img_url'] = api_message.photo[-1].file_id
                 character['img_url_format'] = 'bot_api'
 
+                # Keep a second archival copy in the alternate character channel.
+                if ALT_DATABASE_ID:
+                    alt_chat_id = int(ALT_DATABASE_ID) if str(ALT_DATABASE_ID).lstrip('-').isdigit() else ALT_DATABASE_ID
+                    await bot.send_photo(chat_id=alt_chat_id, photo=FSInputFile(path), caption=caption)
+
             elif reply.video:
                 pyrogram_message = await client.send_video(
                     chat_id=actual_chat_id, video=path, caption=caption
@@ -114,6 +119,10 @@ async def ul_main(client, message):
                 )
                 character['vid_url'] = api_message.video.file_id
                 character['vid_url_format'] = 'bot_api'
+
+                if ALT_DATABASE_ID:
+                    alt_chat_id = int(ALT_DATABASE_ID) if str(ALT_DATABASE_ID).lstrip('-').isdigit() else ALT_DATABASE_ID
+                    await bot.send_video(chat_id=alt_chat_id, video=FSInputFile(path), caption=caption)
 
             await collection.insert_one(character)
             await processing.delete()
@@ -137,19 +146,22 @@ async def ul_main(client, message):
 @ZYRO.on_message(filters.command(["fiximages"]))
 @require_power("add")
 async def migrate_character_images(client, message):
-    """Repair one character image from a forwarded channel post.
+    """Use a forwarded Slice DB photo to repair the catalogue and archive a copy."""
+    import re
 
-    Bots cannot read channel history. Forward a channel photo into this chat,
-    then reply to that forwarded photo with /fiximages.
-    """
+    # The forwarded photo + /fiximages must be posted in the main Slice DB group.
+    main_chat_id = int(DATABASE_ID) if str(DATABASE_ID).lstrip("-").isdigit() else DATABASE_ID
+    if str(message.chat.id) != str(main_chat_id):
+        return await message.reply_text(
+            "Run /fiximages in the main Slice DB group configured as DATABASE_ID."
+        )
+
     reply = message.reply_to_message
     if not reply or not reply.photo:
         return await message.reply_text(
-            "Reply to a forwarded character photo with /fiximages.\n"
-            "The forwarded post must keep its caption containing ID: 123 or #123."
+            "Forward a character photo with its original caption into this group, "
+            "then reply to that photo with /fiximages."
         )
-
-    import re
 
     caption = reply.caption or ""
     candidates = re.findall(
@@ -159,57 +171,52 @@ async def migrate_character_images(client, message):
     )
     if not candidates:
         candidates = re.findall(r"#\\s*0*(\\d+)", caption)
-
     if not candidates:
         return await message.reply_text(
-            "I couldn't find a character ID in that post's caption. "
-            "The caption needs ID: 123 or #123."
+            "Character ID not found. The forwarded caption must contain ID: 123 or #123."
         )
 
     char_id = candidates[0].lstrip("0") or "0"
     numeric_id = int(char_id)
-    doc = await collection.find_one({
-        "id": {"$in": [char_id, numeric_id]}
-    })
+    doc = await collection.find_one({"id": {"$in": [char_id, numeric_id]}})
     if not doc:
-        return await message.reply_text(
-            f"No character with ID {char_id} was found in the catalogue."
-        )
+        return await message.reply_text(f"Character #{char_id} was not found in the catalogue.")
 
-    status = await message.reply_text(
-        f"Repairing image for character #{char_id}..."
-    )
+    status = await message.reply_text(f"Repairing character #{char_id}...")
     temp_path = None
     try:
-        fd, temp_path = tempfile.mkstemp(prefix="waifu-forward-", suffix=".jpg")
+        fd, temp_path = tempfile.mkstemp(prefix="waifu-fix-", suffix=".jpg")
         os.close(fd)
         downloaded = await client.download_media(reply, file_name=temp_path)
         if not downloaded or not os.path.isfile(downloaded):
-            raise RuntimeError("Could not download the forwarded photo")
+            raise RuntimeError("Could not download forwarded photo")
 
-        actual_chat_id = int(DATABASE_ID) if str(DATABASE_ID).lstrip("-").isdigit() else DATABASE_ID
-        api_message = await bot.send_photo(
-            chat_id=actual_chat_id,
-            photo=FSInputFile(downloaded)
+        main_id = int(DATABASE_ID) if str(DATABASE_ID).lstrip("-").isdigit() else DATABASE_ID
+        main_copy = await bot.send_photo(
+            chat_id=main_id,
+            photo=FSInputFile(downloaded),
+            caption=f"Character ID: {char_id} | {doc.get('name', 'Unknown')}"
         )
-        bot_file_id = api_message.photo[-1].file_id
+        bot_file_id = main_copy.photo[-1].file_id
+
+        # Save an archival duplicate to the alternate character channel.
+        if ALT_DATABASE_ID:
+            alt_id = int(ALT_DATABASE_ID) if str(ALT_DATABASE_ID).lstrip("-").isdigit() else ALT_DATABASE_ID
+            await bot.send_photo(
+                chat_id=alt_id,
+                photo=FSInputFile(downloaded),
+                caption=f"Character ID: {char_id} | {doc.get('name', 'Unknown')}"
+            )
 
         await collection.update_one(
             {"_id": doc["_id"]},
             {"$set": {
                 "img_url": bot_file_id,
                 "img_url_format": "bot_api",
-                "source_chat_id": (
-                    reply.forward_from_chat.id
-                    if getattr(reply, "forward_from_chat", None) else None
-                ),
-                "source_message_id": (
-                    reply.forward_from_message_id
-                    if getattr(reply, "forward_from_message_id", None) else None
-                )
+                "source_chat_id": reply.forward_from_chat.id if getattr(reply, "forward_from_chat", None) else None,
+                "source_message_id": reply.forward_from_message_id if getattr(reply, "forward_from_message_id", None) else None
             }}
         )
-
         await user_collection.update_many(
             {"characters.id": {"$in": [char_id, numeric_id]}},
             {"$set": {
@@ -225,15 +232,12 @@ async def migrate_character_images(client, message):
                 "character.img_url_format": "bot_api"
             }}
         )
-
         await status.edit_text(
-            f"Image repaired successfully for character #{char_id} "
-            f"({doc.get('name', 'Unknown')})."
+            f"Repaired character #{char_id} ({doc.get('name', 'Unknown')}). "
+            + ("Alternate-channel copy saved." if ALT_DATABASE_ID else "Set ALT_DATABASE_ID to save an alternate copy.")
         )
     except Exception as exc:
-        await status.edit_text(
-            f"Could not repair character #{char_id}. Error: {str(exc)[:250]}"
-        )
+        await status.edit_text(f"Could not repair character #{char_id}: {str(exc)[:250]}")
     finally:
         if temp_path and os.path.exists(temp_path):
             try:
