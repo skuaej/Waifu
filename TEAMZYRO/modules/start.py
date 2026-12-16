@@ -323,7 +323,7 @@ async def show_help(client, query: CallbackQuery):
     module_data = HELP_DATA.get(module_name, {})
     help_text = module_data.get("HELP", "No help for this module.")
     buttons = [[InlineKeyboardButton("⬅️ Back to Laboratory", callback_data="open_help")]]
-    full_text = f"🧪 <b>{module_name.upper()} Clinical Records:</b>\n\n{help_text}"
+    full_text = f"🧪 **{module_name.upper()} Clinical Records:**\n\n{help_text}"
     try:
         await query.message.edit_caption(
             caption=full_text,
