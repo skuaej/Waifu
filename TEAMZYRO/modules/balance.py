@@ -149,14 +149,10 @@ async def today_deals(client: Client, message: Message):
         "✨ <b>Aryan’s Waifu Daily Deals</b>\n"
         "Open the website below to view today’s deals and your remaining claims."
     )
-    # In private chat, launch the Mini App directly so Telegram supplies initData.
-    # In groups, use the bot's Main Mini App deep link (WebApp buttons are private-chat only).
-    if message.chat.type == "private":
-        keyboard = InlineKeyboardMarkup([[
-            InlineKeyboardButton("✨ Open Daily Deals", web_app=WebAppInfo(url=DEALS_WEBAPP_URL))
-        ]])
-    else:
-        keyboard = mini_app_button(DEALS_URL, "✨ Open Daily Deals")
+    keyboard = mini_app_button(
+        "https://t.me/slice_character_bot?startapp=deals",
+        "✨ Open Daily Deals",
+    )
 
     await message.reply_text(
         text,
