@@ -89,7 +89,7 @@ async def ul_main(client, message):
             if reply.photo or reply.document:
                 # Keep the Pyrogram ID for existing bot-side features.
                 pyrogram_message = await client.send_photo(
-                    chat_id=actual_chat_id, photo=path, caption=caption
+                    chat_id=actual_chat_id, photo=path
                 )
                 character['pyrogram_img_url'] = (
                     pyrogram_message.photo.file_id if pyrogram_message.photo else None
@@ -105,11 +105,11 @@ async def ul_main(client, message):
                 # Keep a second archival copy in the alternate character channel.
                 if ALT_DATABASE_ID:
                     alt_chat_id = int(ALT_DATABASE_ID) if str(ALT_DATABASE_ID).lstrip('-').isdigit() else ALT_DATABASE_ID
-                    await bot.send_photo(chat_id=alt_chat_id, photo=FSInputFile(path), caption=caption)
+                    await bot.send_photo(chat_id=alt_chat_id, photo=FSInputFile(path))
 
             elif reply.video:
                 pyrogram_message = await client.send_video(
-                    chat_id=actual_chat_id, video=path, caption=caption
+                    chat_id=actual_chat_id, video=path
                 )
                 character['pyrogram_vid_url'] = (
                     pyrogram_message.video.file_id if pyrogram_message.video else None
@@ -122,7 +122,7 @@ async def ul_main(client, message):
 
                 if ALT_DATABASE_ID:
                     alt_chat_id = int(ALT_DATABASE_ID) if str(ALT_DATABASE_ID).lstrip('-').isdigit() else ALT_DATABASE_ID
-                    await bot.send_video(chat_id=alt_chat_id, video=FSInputFile(path), caption=caption)
+                    await bot.send_video(chat_id=alt_chat_id, video=FSInputFile(path))
 
             await collection.insert_one(character)
             await processing.delete()
