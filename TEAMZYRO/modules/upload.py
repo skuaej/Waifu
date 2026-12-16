@@ -137,79 +137,112 @@ async def ul_main(client, message):
 @ZYRO.on_message(filters.command(["fiximages"]))
 @require_power("add")
 async def migrate_character_images(client, message):
-    """Convert legacy Pyrogram file_ids to Bot API file_ids for Mini App display."""
+    """Repair catalog images from the Telegram source group, then save Bot API IDs."""
+    import re
+
+    SOURCE_CHAT_ID = -1004280448305
     status = await message.reply_text(
-        "Starting image repair. Existing character images will be re-uploaded to the configured Telegram storage channel."
+        "Scanning the image-source group for character posts. This may take a while..."
     )
-    cursor = collection.find({
-        "img_url": {"$exists": True, "$nin": [None, ""]}
-    }).sort("id", 1)
+
+    characters = await collection.find({}).to_list(length=None)
+    wanted = {
+        str(doc.get("id", "")).strip().lstrip("0") or "0": doc
+        for doc in characters if doc.get("id") is not None
+    }
+    found = {}
+    scanned = 0
+    try:
+        async for source_msg in client.get_chat_history(SOURCE_CHAT_ID):
+            scanned += 1
+            caption = source_msg.caption or source_msg.text or ""
+            candidates = re.findall(
+                r"(?:character\s*)?id\s*[:#-]?\s*0*(\d+)",
+                caption,
+                flags=re.IGNORECASE
+            )
+            if not candidates:
+                candidates = re.findall(r"#\s*0*(\d+)", caption)
+            for raw_id in candidates:
+                char_id = raw_id.lstrip("0") or "0"
+                if char_id in wanted and char_id not in found and source_msg.photo:
+                    found[char_id] = source_msg
+            if len(found) >= len(wanted) or scanned >= 100000:
+                break
+    except Exception as exc:
+        await status.edit_text(
+            "Could not read the source group. Check that the bot can access its message history.\n"
+            f"Error: {str(exc)[:250]}"
+        )
+        return
 
     fixed = 0
-    skipped = 0
+    missing = 0
     failed = 0
-    async for doc in cursor:
-        old_id = doc.get("img_url")
-        if not isinstance(old_id, str) or old_id.startswith(("http://", "https://")):
-            skipped += 1
-            continue
-        if doc.get("img_url_format") == "bot_api":
-            skipped += 1
+
+    for char_id, doc in wanted.items():
+        source_msg = found.get(char_id)
+        if not source_msg:
+            missing += 1
             continue
 
         temp_path = None
         try:
-            fd, temp_path = tempfile.mkstemp(prefix="waifu-img-", suffix=".jpg")
+            fd, temp_path = tempfile.mkstemp(prefix="waifu-source-", suffix=".jpg")
             os.close(fd)
-            downloaded = await client.download_media(old_id, file_name=temp_path)
+            downloaded = await client.download_media(source_msg, file_name=temp_path)
             if not downloaded or not os.path.isfile(downloaded):
-                raise RuntimeError("Pyrogram could not download the saved image")
+                raise RuntimeError("Could not download source-group photo")
 
+            actual_chat_id = int(DATABASE_ID) if str(DATABASE_ID).lstrip("-").isdigit() else DATABASE_ID
             api_message = await bot.send_photo(
-                chat_id=DATABASE_ID,
+                chat_id=actual_chat_id,
                 photo=FSInputFile(downloaded)
             )
             bot_file_id = api_message.photo[-1].file_id
-            update_fields = {
-                "img_url": bot_file_id,
-                "img_url_format": "bot_api"
-            }
+
             await collection.update_one(
                 {"_id": doc["_id"]},
-                {"$set": {**update_fields, "pyrogram_img_url": old_id}}
+                {"$set": {
+                    "img_url": bot_file_id,
+                    "img_url_format": "bot_api",
+                    "source_chat_id": SOURCE_CHAT_ID,
+                    "source_message_id": source_msg.id
+                }}
             )
 
-            # Refresh copies already saved in player inventories and P2P listings.
-            char_id = str(doc.get("id", ""))
+            numeric_id = int(char_id) if char_id.isdigit() else char_id
             await user_collection.update_many(
-                {"characters.id": char_id},
+                {"characters.id": {"$in": [char_id, numeric_id]}},
                 {"$set": {
                     "characters.$[ch].img_url": bot_file_id,
-                    "characters.$[ch].img_url_format": "bot_api",
-                    "characters.$[ch].pyrogram_img_url": old_id
+                    "characters.$[ch].img_url_format": "bot_api"
                 }},
-                array_filters=[{"ch.id": char_id}]
+                array_filters=[{"ch.id": {"$in": [char_id, numeric_id]}}]
             )
             await db["p2p_listings"].update_many(
-                {"character.id": char_id},
+                {"character.id": {"$in": [char_id, numeric_id]}},
                 {"$set": {
                     "character.img_url": bot_file_id,
-                    "character.img_url_format": "bot_api",
-                    "character.pyrogram_img_url": old_id
+                    "character.img_url_format": "bot_api"
                 }}
             )
             fixed += 1
         except Exception as exc:
             failed += 1
-            print(f"Image migration failed for character {doc.get('id')}: {exc}")
+            print(f"Source image repair failed for character {char_id}: {exc}")
         finally:
             if temp_path and os.path.exists(temp_path):
                 try:
                     os.remove(temp_path)
                 except OSError:
                     pass
-            await asyncio.sleep(0.4)
+            await asyncio.sleep(0.35)
 
     await status.edit_text(
-        f"Image repair finished.\nFixed: {fixed}\nSkipped: {skipped}\nFailed: {failed}"
+        "Image repair finished.\n"
+        f"Source posts scanned: {scanned}\n"
+        f"Images repaired: {fixed}\n"
+        f"No matching source photo: {missing}\n"
+        f"Failed: {failed}"
     )
