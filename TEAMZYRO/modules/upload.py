@@ -229,10 +229,14 @@ async def migrate_character_images(client, message):
         )
         # Listings may identify the character by char_id even when the
         # embedded character snapshot has no character.id field.
-        await db["p2p_listings"].update_many(
+        # Match normal and zero-padded IDs because older listings may store "027".
+        padded_id_pattern = r"^0*" + re.escape(char_id) + r"$"
+        listing_result = await db["p2p_listings"].update_many(
             {"$or": [
                 {"char_id": {"$in": [char_id, numeric_id]}},
-                {"character.id": {"$in": [char_id, numeric_id]}}
+                {"char_id": {"$regex": padded_id_pattern}},
+                {"character.id": {"$in": [char_id, numeric_id]}},
+                {"character.id": {"$regex": padded_id_pattern}}
             ]},
             {"$set": {
                 "character.img_url": bot_file_id,
@@ -241,7 +245,9 @@ async def migrate_character_images(client, message):
             }}
         )
         await status.edit_text(
-            f"Repaired character #{char_id} ({doc.get('name', 'Unknown')}). "
+            f"Repaired catalogue image for #{char_id} ({doc.get('name', 'Unknown')}). "
+            f"Marketplace listings matched: {listing_result.matched_count}; "
+            f"updated: {listing_result.modified_count}. "
             + ("Alternate-channel copy saved." if ALT_DATABASE_ID else "Set ALT_DATABASE_ID to save an alternate copy.")
         )
     except Exception as exc:
