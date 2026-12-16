@@ -19,7 +19,8 @@ TOKEN = os.getenv("TOKEN", "")
 
 # Logging & Logs Channel
 BOT_LOGGING = os.getenv("BOT_LOGGING", "")
-DATABASE_ID = os.getenv("DATABASE_ID", "")
+DATABASE_ID = os.getenv("DATABASE_ID", "")  # Main Slice DB group: -1005625163505
+ALT_DATABASE_ID = os.getenv("ALT_DATABASE_ID", "")  # Alternate character image channel: -1004280448305
 FORCE_JOIN = os.getenv("FORCE_JOIN", "")
 P2P_CHANNEL = os.getenv("P2P_CHANNEL", "")   # e.g. -1004337222126
 # Database configuration
