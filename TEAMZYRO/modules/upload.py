@@ -1,20 +1,24 @@
 # ==========================================
-# Simplified Upload - Only posts to Telegram Channel
-# No external hosts (ImgBB/Catbox)
+# Telegram channel upload with Bot API image IDs
+# The Mini App proxy uses Bot API getFile, so img_url must be
+# a Bot API file_id. Keep Pyrogram IDs separately for bot commands.
 # ==========================================
 
 import os
 import asyncio
+import tempfile
 from pyrogram import filters
-from TEAMZYRO import DATABASE_ID, collection, rarity_map, ZYRO, require_power
+from aiogram.types import FSInputFile
+from TEAMZYRO import DATABASE_ID, collection, rarity_map, ZYRO, bot, require_power
 from TEAMZYRO.unit.zyro_rarity import get_event_display
 
-WRONG_FORMAT_TEXT = """Wrong ❌ format...  
+WRONG_FORMAT_TEXT = """Wrong ❌ format...
 eg. /upload reply muzan-kibutsuji Demon-slayer 3
 eg. /upload reply muzan-kibutsuji Demon-slayer 3 erotic
 
 format:- /upload reply character-name anime-name rarity-number [event-type]
 """
+
 
 async def find_available_id():
     cursor = collection.find().sort('id', 1)
@@ -30,6 +34,7 @@ async def find_available_id():
 
 
 upload_lock = asyncio.Lock()
+
 
 @ZYRO.on_message(filters.command(["gupload", "u", "upload"]))
 @require_power("add")
@@ -56,7 +61,6 @@ async def ul_main(client, message):
 
         rarity_text = rarity_map[rarity]
         available_id = await find_available_id()
-
         character = {
             'name': character_name,
             'anime': anime,
@@ -67,13 +71,11 @@ async def ul_main(client, message):
             character['event'] = event_type
             character['type'] = event_type
 
-        processing = await message.reply("<ᴘʀᴏᴄᴇꜱꜱɪɴɢ>....")
+        processing = await message.reply("Processing...")
         path = await reply.download()
 
         try:
-            # Convert DATABASE_ID safely
             actual_chat_id = int(DATABASE_ID) if str(DATABASE_ID).lstrip('-').isdigit() else DATABASE_ID
-
             caption_lines = [
                 f"**Character Name:** {character_name}",
                 f"**Anime Name:** {anime}",
@@ -84,24 +86,34 @@ async def ul_main(client, message):
                 caption_lines.append(f"**Event:** {get_event_display(event_type)}")
             caption = "\n".join(caption_lines)
 
-            # ========== Send local file to Telegram channel ==========
             if reply.photo or reply.document:
-                sent = await client.send_photo(
-                    chat_id=actual_chat_id,
-                    photo=path,
-                    caption=caption
+                # Keep the Pyrogram ID for existing bot-side features.
+                pyrogram_message = await client.send_photo(
+                    chat_id=actual_chat_id, photo=path, caption=caption
                 )
-                # Optional: save Telegram file_id (works as long as the message exists)
-                character['img_url'] = sent.photo.file_id if sent.photo else None
+                character['pyrogram_img_url'] = (
+                    pyrogram_message.photo.file_id if pyrogram_message.photo else None
+                )
+
+                # Save a Bot API file_id for the Mini App's /api/image proxy.
+                api_message = await bot.send_photo(
+                    chat_id=actual_chat_id, photo=FSInputFile(path)
+                )
+                character['img_url'] = api_message.photo[-1].file_id
+                character['img_url_format'] = 'bot_api'
 
             elif reply.video:
-                sent = await client.send_video(
-                    chat_id=actual_chat_id,
-                    video=path,
-                    caption=caption
+                pyrogram_message = await client.send_video(
+                    chat_id=actual_chat_id, video=path, caption=caption
                 )
-                character['vid_url'] = sent.video.file_id if sent.video else None
-            # ========================================================
+                character['pyrogram_vid_url'] = (
+                    pyrogram_message.video.file_id if pyrogram_message.video else None
+                )
+                api_message = await bot.send_video(
+                    chat_id=actual_chat_id, video=FSInputFile(path)
+                )
+                character['vid_url'] = api_message.video.file_id
+                character['vid_url_format'] = 'bot_api'
 
             await collection.insert_one(character)
             await processing.delete()
@@ -112,9 +124,75 @@ async def ul_main(client, message):
             await message.reply_text(reply_txt)
 
         except Exception as e:
-            await processing.edit_text(f"Character Upload Unsuccessful. Error: {str(e)}")
+            await processing.edit_text(
+                f"Character upload unsuccessful. Error: {str(e)[:300]}"
+            )
         finally:
             try:
                 os.remove(path)
-            except:
+            except Exception:
                 pass
+
+
+@ZYRO.on_message(filters.command(["fiximages"]))
+@require_power("add")
+async def migrate_character_images(client, message):
+    """Convert legacy Pyrogram file_ids to Bot API file_ids for Mini App display."""
+    status = await message.reply_text(
+        "Starting image repair. Existing character images will be re-uploaded to the configured Telegram storage channel."
+    )
+    cursor = collection.find({
+        "img_url": {"$exists": True, "$nin": [None, ""]}
+    }).sort("id", 1)
+
+    fixed = 0
+    skipped = 0
+    failed = 0
+    async for doc in cursor:
+        old_id = doc.get("img_url")
+        if not isinstance(old_id, str) or old_id.startswith(("http://", "https://")):
+            skipped += 1
+            continue
+        if doc.get("img_url_format") == "bot_api":
+            skipped += 1
+            continue
+
+        temp_path = None
+        try:
+            fd, temp_path = tempfile.mkstemp(prefix="waifu-img-", suffix=".jpg")
+            os.close(fd)
+            downloaded = await client.download_media(old_id, file_name=temp_path)
+            if not downloaded or not os.path.isfile(downloaded):
+                raise RuntimeError("Pyrogram could not download the saved image")
+
+            api_message = await bot.send_photo(
+                chat_id=DATABASE_ID,
+                photo=FSInputFile(downloaded)
+            )
+            bot_file_id = api_message.photo[-1].file_id
+            result = await collection.update_one(
+                {"_id": doc["_id"]},
+                {"$set": {
+                    "pyrogram_img_url": old_id,
+                    "img_url": bot_file_id,
+                    "img_url_format": "bot_api"
+                }}
+            )
+            if result.modified_count:
+                fixed += 1
+            else:
+                skipped += 1
+        except Exception as exc:
+            failed += 1
+            print(f"Image migration failed for character {doc.get('id')}: {exc}")
+        finally:
+            if temp_path and os.path.exists(temp_path):
+                try:
+                    os.remove(temp_path)
+                except OSError:
+                    pass
+            await asyncio.sleep(0.4)
+
+    await status.edit_text(
+        f"Image repair finished.\nFixed: {fixed}\nSkipped: {skipped}\nFailed: {failed}"
+    )
