@@ -165,12 +165,12 @@ async def migrate_character_images(client, message):
 
     caption = reply.caption or ""
     candidates = re.findall(
-        r"(?:character\\s*)?id\\s*[:#-]?\\s*0*(\\d+)",
+        r"(?:character\s*)?id\s*[:#-]?\s*0*(\d+)",
         caption,
         flags=re.IGNORECASE
     )
     if not candidates:
-        candidates = re.findall(r"#\\s*0*(\\d+)", caption)
+        candidates = re.findall(r"#\s*0*(\d+)", caption)
     if not candidates:
         return await message.reply_text(
             "Character ID not found. The forwarded caption must contain ID: 123 or #123."
