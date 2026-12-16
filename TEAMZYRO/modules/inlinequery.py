@@ -37,6 +37,11 @@ def is_url(value: str) -> bool:
     return isinstance(value, str) and (value.startswith("http://") or value.startswith("https://"))
 
 
+def is_valid_file_id(value) -> bool:
+    """Check if value is a non-empty Telegram file_id (not a URL)."""
+    return isinstance(value, str) and value.strip() != "" and not is_url(value)
+
+
 async def inlinequery(update: Update, context: CallbackContext) -> None:
     query = update.inline_query.query
     offset = int(update.inline_query.offset) if update.inline_query.offset else 0
@@ -79,10 +84,19 @@ async def inlinequery(update: Update, context: CallbackContext) -> None:
             )
             all_characters_cache["all_characters"] = all_characters
 
+    # ---------- Filter characters ----------
     if ".AMV" in query:
-        all_characters = [c for c in all_characters if "vid_url" in c]
+        # Only characters that have a real non-empty video file_id or URL
+        all_characters = [
+            c for c in all_characters
+            if is_url(c.get("vid_url")) or is_valid_file_id(c.get("vid_url"))
+        ]
     else:
-        all_characters = [c for c in all_characters if "img_url" in c]
+        # Only characters that have a real non-empty image file_id or URL
+        all_characters = [
+            c for c in all_characters
+            if is_url(c.get("img_url")) or is_valid_file_id(c.get("img_url"))
+        ]
 
     characters = all_characters[offset : offset + 50]
     next_offset = str(offset + len(characters)) if len(characters) == 50 else None
@@ -119,7 +133,11 @@ async def inlinequery(update: Update, context: CallbackContext) -> None:
 
         # ---------- VIDEO ----------
         if "vid_url" in character:
-            vid = character["vid_url"]
+            vid = character.get("vid_url")
+
+            if not vid or not isinstance(vid, str) or not vid.strip():
+                continue  # skip empty
+
             title = str(character.get("name", "?"))
             description = (
                 f"From: {character.get('anime', '?')} | "
@@ -127,8 +145,7 @@ async def inlinequery(update: Update, context: CallbackContext) -> None:
             )
 
             if is_url(vid):
-                # Public URL → normal Video result
-                thumbnail_url = character.get("thum_url", "https://envs.sh/6Y3.jpg")
+                thumbnail_url = character.get("thum_url") or "https://envs.sh/6Y3.jpg"
                 results.append(
                     InlineQueryResultVideo(
                         id=f"{char_id}_{time.time()}",
@@ -143,7 +160,6 @@ async def inlinequery(update: Update, context: CallbackContext) -> None:
                     )
                 )
             else:
-                # Telegram file_id → CachedVideo
                 results.append(
                     InlineQueryResultCachedVideo(
                         id=f"{char_id}_{time.time()}",
@@ -158,10 +174,12 @@ async def inlinequery(update: Update, context: CallbackContext) -> None:
 
         # ---------- PHOTO ----------
         elif "img_url" in character:
-            img = character["img_url"]
+            img = character.get("img_url")
+
+            if not img or not isinstance(img, str) or not img.strip():
+                continue  # skip empty
 
             if is_url(img):
-                # Public URL → normal Photo result
                 results.append(
                     InlineQueryResultPhoto(
                         id=f"{char_id}_{time.time()}",
@@ -173,7 +191,6 @@ async def inlinequery(update: Update, context: CallbackContext) -> None:
                     )
                 )
             else:
-                # Telegram file_id → CachedPhoto
                 results.append(
                     InlineQueryResultCachedPhoto(
                         id=f"{char_id}_{time.time()}",
