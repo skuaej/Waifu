@@ -12,10 +12,11 @@ import time
 from datetime import datetime, timedelta
 from pyrogram.types import InlineKeyboardMarkup, InlineKeyboardButton
 
-MINI_APP_URL = "https://experienced-carlee-uhhy5-02c6726b.cloud.mistral.run/"
+MARKET_URL = "https://t.me/slice_character_bot?startapp=market"
+DEALS_URL = "https://t.me/slice_character_bot?start=deal_310f96aee3e84b078080f2602daa1b33"
 
-def mini_app_button():
-    return InlineKeyboardMarkup([[InlineKeyboardButton("✨ Open Waifu Website", url=MINI_APP_URL)]])
+def mini_app_button(url=MARKET_URL, label="✨ Open Marketplace"):
+    return InlineKeyboardMarkup([[InlineKeyboardButton(label, url=url)]])
 
 # Lock system to prevent spam
 lock = {}
@@ -149,7 +150,7 @@ async def today_deals(client: Client, message: Message):
     )
     await message.reply_text(
         text,
-        reply_markup=mini_app_button(),
+        reply_markup=mini_app_button(DEALS_URL, "✨ Open Daily Deals"),
         parse_mode="html",
         reply_to_message_id=False,
     )
