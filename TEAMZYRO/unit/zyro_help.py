@@ -11,9 +11,9 @@ HELP_DATA = {
         "HELP_NAME": "Bᴀʟ Aɴᴅ Pᴀʏ",
         "HELP": """
 💰 **Balance Commands**:
-- `/balance` → Check your balance.
-- `/balance @username` → Check another user's balance.
-- `/balance user_id` → Check balance using user ID.
+- `/balance` → Check your balance and open the Waifu website.
+- `/coins` → Same as `/balance`; check your coins and open the website.
+- `/todaydeals` → Open Aryan’s Waifu Daily Deals website and view today’s deals/remaining claims.
 
 💳 **Payment Commands**:
 - `/pay amount @username` → Send coins to a user.
