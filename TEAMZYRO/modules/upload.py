@@ -9,7 +9,7 @@ import asyncio
 import tempfile
 from pyrogram import filters
 from aiogram.types import FSInputFile
-from TEAMZYRO import DATABASE_ID, collection, rarity_map, ZYRO, bot, require_power
+from TEAMZYRO import DATABASE_ID, collection, user_collection, db, rarity_map, ZYRO, bot, require_power
 from TEAMZYRO.unit.zyro_rarity import get_event_display
 
 WRONG_FORMAT_TEXT = """Wrong ❌ format...
@@ -170,18 +170,35 @@ async def migrate_character_images(client, message):
                 photo=FSInputFile(downloaded)
             )
             bot_file_id = api_message.photo[-1].file_id
-            result = await collection.update_one(
+            update_fields = {
+                "img_url": bot_file_id,
+                "img_url_format": "bot_api"
+            }
+            await collection.update_one(
                 {"_id": doc["_id"]},
+                {"$set": {**update_fields, "pyrogram_img_url": old_id}}
+            )
+
+            # Refresh copies already saved in player inventories and P2P listings.
+            char_id = str(doc.get("id", ""))
+            await user_collection.update_many(
+                {"characters.id": char_id},
                 {"$set": {
-                    "pyrogram_img_url": old_id,
-                    "img_url": bot_file_id,
-                    "img_url_format": "bot_api"
+                    "characters.$[ch].img_url": bot_file_id,
+                    "characters.$[ch].img_url_format": "bot_api",
+                    "characters.$[ch].pyrogram_img_url": old_id
+                }},
+                array_filters=[{"ch.id": char_id}]
+            )
+            await db["p2p_listings"].update_many(
+                {"character.id": char_id},
+                {"$set": {
+                    "character.img_url": bot_file_id,
+                    "character.img_url_format": "bot_api",
+                    "character.pyrogram_img_url": old_id
                 }}
             )
-            if result.modified_count:
-                fixed += 1
-            else:
-                skipped += 1
+            fixed += 1
         except Exception as exc:
             failed += 1
             print(f"Image migration failed for character {doc.get('id')}: {exc}")
