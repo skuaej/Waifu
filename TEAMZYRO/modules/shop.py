@@ -91,31 +91,16 @@ def is_video(url):
 
 @app.on_message(filters.command(["shop", "hshop", "hshopmenu"]))
 async def shop_menu(client, message):
-    chat_id = message.chat.id
-    user_id = message.from_user.id
-
-    if chat_id in active_shop_chats:
-        active_user_id = active_shop_chats[chat_id]
-        keyboard = [[InlineKeyboardButton("❌ Cancel Active Shop", callback_data=f"cancel_shop_{active_user_id}")]]
-        return await message.reply_text(
-            "⚠️ **A shop session is already active in this chat!**\nUse `/cancel` or click below to cancel the current session to open a new one.",
-            reply_markup=InlineKeyboardMarkup(keyboard),
-            parse_mode=ParseMode.MARKDOWN
-        )
-
-    active_shop_chats[chat_id] = user_id
-
-    keyboard = []
-    for i, r in enumerate(RARITY_PRICE.keys()):
-        keyboard.append(
-            [InlineKeyboardButton(r, callback_data=f"xeno_{i}_{user_id}")]
-        )
-    keyboard.append([InlineKeyboardButton("❌ Cancel", callback_data=f"cancel_shop_{user_id}")])
-
-    await message.reply_photo(
-        photo="https://files.catbox.moe/ohi1vs.jpg",
-        caption="🌟 **Choose a rarity to browse the Bazaar!**",
-        reply_markup=InlineKeyboardMarkup(keyboard)
+    keyboard = InlineKeyboardMarkup([
+        [InlineKeyboardButton("🛍️ Open Waifu Shop", url="https://t.me/slice_character_bot?startapp=market")],
+        [InlineKeyboardButton("✨ Open Daily Deals", url="https://t.me/slice_character_bot?startapp=deals")],
+    ])
+    await message.reply_text(
+        "🛍️ **Waifu Shop**\n\n"
+        "Browse the marketplace, view characters, and manage your collection in the Mini App.",
+        reply_markup=keyboard,
+        parse_mode=ParseMode.MARKDOWN,
+        reply_to_message_id=False,
     )
 
 
