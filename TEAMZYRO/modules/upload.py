@@ -44,38 +44,55 @@ async def ul_main(client, message):
 
     async with upload_lock:
         reply = message.reply_to_message
-        if not reply or not (reply.photo or reply.document or reply.video):
-            return await message.reply_text("Please reply to a photo, document, or video.")
+        is_image_document = bool(
+            reply and reply.document
+            and (reply.document.mime_type or "").startswith("image/")
+        )
+        if not reply or not (reply.photo or is_image_document or reply.video):
+            return await message.reply_text(
+                "Please reply to a photo, image document, or video."
+            )
 
         args = message.text.split()
         if len(args) < 4 or len(args) > 5:
             return await message.reply_text(WRONG_FORMAT_TEXT)
 
-        character_name = args[1].replace('-', ' ').title()
-        anime = args[2].replace('-', ' ').title()
-        rarity = int(args[3])
-        event_type = args[4].replace('-', ' ').upper() if len(args) == 5 else None
+        try:
+            rarity = int(args[3])
+        except (TypeError, ValueError):
+            return await message.reply_text(WRONG_FORMAT_TEXT)
 
         if rarity not in rarity_map:
             return await message.reply_text(f"Invalid rarity. Use 1-{len(rarity_map)}")
 
+        character_name = args[1].replace("-", " ").title()
+        anime = args[2].replace("-", " ").title()
+        event_type = args[4].replace("-", " ").upper() if len(args) == 5 else None
         rarity_text = rarity_map[rarity]
         available_id = await find_available_id()
+
         character = {
-            'name': character_name,
-            'anime': anime,
-            'rarity': rarity_text,
-            'id': available_id
+            "name": character_name,
+            "anime": anime,
+            "rarity": rarity_text,
+            "id": available_id
         }
         if event_type:
-            character['event'] = event_type
-            character['type'] = event_type
+            character["event"] = event_type
+            character["type"] = event_type
 
-        processing = await message.reply("Processing...")
-        path = await reply.download()
-
+        processing = await message.reply("Processing and saving the canonical image...")
+        path = None
         try:
-            actual_chat_id = int(DATABASE_ID) if str(DATABASE_ID).lstrip('-').isdigit() else DATABASE_ID
+            path = await reply.download()
+            if not path or not os.path.isfile(path):
+                raise RuntimeError("Telegram could not download the replied media.")
+
+            main_chat_id = (
+                int(DATABASE_ID)
+                if str(DATABASE_ID).lstrip("-").isdigit()
+                else DATABASE_ID
+            )
             caption_lines = [
                 f"**Character Name:** {character_name}",
                 f"**Anime Name:** {anime}",
@@ -86,61 +103,91 @@ async def ul_main(client, message):
                 caption_lines.append(f"**Event:** {get_event_display(event_type)}")
             caption = "\n".join(caption_lines)
 
-            if reply.photo or reply.document:
-                # Keep the Pyrogram ID for existing bot-side features.
-                pyrogram_message = await client.send_photo(
-                    chat_id=actual_chat_id, photo=path, caption=caption
-                )
-                character['pyrogram_img_url'] = (
-                    pyrogram_message.photo.file_id if pyrogram_message.photo else None
-                )
-
-                # Save a Bot API file_id for the Mini App's /api/image proxy.
-                api_message = await bot.send_photo(
-                    chat_id=actual_chat_id, photo=FSInputFile(path), caption=caption
-                )
-                character['img_url'] = api_message.photo[-1].file_id
-                character['img_url_format'] = 'bot_api'
-
-                # Keep a second archival copy in the alternate character channel.
-                if ALT_DATABASE_ID:
-                    alt_chat_id = int(ALT_DATABASE_ID) if str(ALT_DATABASE_ID).lstrip('-').isdigit() else ALT_DATABASE_ID
-                    await bot.send_photo(chat_id=alt_chat_id, photo=FSInputFile(path), caption=caption)
-
-            elif reply.video:
-                pyrogram_message = await client.send_video(
-                    chat_id=actual_chat_id, video=path, caption=caption
-                )
-                character['pyrogram_vid_url'] = (
-                    pyrogram_message.video.file_id if pyrogram_message.video else None
-                )
+            if reply.video:
                 api_message = await bot.send_video(
-                    chat_id=actual_chat_id, video=FSInputFile(path), caption=caption
+                    chat_id=main_chat_id,
+                    video=FSInputFile(path),
+                    caption=caption
                 )
-                character['vid_url'] = api_message.video.file_id
-                character['vid_url_format'] = 'bot_api'
+                character["vid_url"] = api_message.video.file_id
+                character["vid_url_format"] = "bot_api"
+
+                try:
+                    pyrogram_message = await client.send_video(
+                        chat_id=main_chat_id, video=path, caption=caption
+                    )
+                    if pyrogram_message.video:
+                        character["pyrogram_vid_url"] = pyrogram_message.video.file_id
+                except Exception:
+                    pass
 
                 if ALT_DATABASE_ID:
-                    alt_chat_id = int(ALT_DATABASE_ID) if str(ALT_DATABASE_ID).lstrip('-').isdigit() else ALT_DATABASE_ID
-                    await bot.send_video(chat_id=alt_chat_id, video=FSInputFile(path), caption=caption)
+                    try:
+                        alt_chat_id = (
+                            int(ALT_DATABASE_ID)
+                            if str(ALT_DATABASE_ID).lstrip("-").isdigit()
+                            else ALT_DATABASE_ID
+                        )
+                        await bot.send_video(
+                            chat_id=alt_chat_id, video=FSInputFile(path), caption=caption
+                        )
+                    except Exception:
+                        pass
+            else:
+                # The Bot API file_id is canonical for the Mini App proxy.
+                api_message = await bot.send_photo(
+                    chat_id=main_chat_id,
+                    photo=FSInputFile(path),
+                    caption=caption
+                )
+                character["img_url"] = api_message.photo[-1].file_id
+                character["img_url_format"] = "bot_api"
+
+                try:
+                    pyrogram_message = await client.send_photo(
+                        chat_id=main_chat_id, photo=path, caption=caption
+                    )
+                    if pyrogram_message.photo:
+                        character["pyrogram_img_url"] = pyrogram_message.photo.file_id
+                except Exception:
+                    pass
+
+                # Archive failure must not block the canonical image/catalogue save.
+                if ALT_DATABASE_ID:
+                    try:
+                        alt_chat_id = (
+                            int(ALT_DATABASE_ID)
+                            if str(ALT_DATABASE_ID).lstrip("-").isdigit()
+                            else ALT_DATABASE_ID
+                        )
+                        await bot.send_photo(
+                            chat_id=alt_chat_id, photo=FSInputFile(path), caption=caption
+                        )
+                    except Exception:
+                        pass
 
             await collection.insert_one(character)
             await processing.delete()
 
-            reply_txt = f"➥ **Character ID:** `{available_id}`\n➥ **Rarity:** {rarity_text}"
+            reply_txt = (
+                f"➥ **Character ID:** {available_id}\n"
+                f"➥ **Rarity:** {rarity_text}\n"
+                "➥ **Image:** Automatically saved in Bot API format"
+            )
             if event_type:
                 reply_txt += f"\n➥ **Event:** {get_event_display(event_type)}"
             await message.reply_text(reply_txt)
 
-        except Exception as e:
+        except Exception as exc:
             await processing.edit_text(
-                f"Character upload unsuccessful. Error: {str(e)[:300]}"
+                f"Character upload unsuccessful. Error: {str(exc)[:300]}"
             )
         finally:
-            try:
-                os.remove(path)
-            except Exception:
-                pass
+            if path and os.path.isfile(path):
+                try:
+                    os.remove(path)
+                except OSError:
+                    pass
 
 
 @ZYRO.on_message(filters.command(["fiximages"]))
