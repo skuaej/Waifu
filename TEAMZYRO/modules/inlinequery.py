@@ -11,6 +11,8 @@ from telegram import (
     Update,
     InlineQueryResultPhoto,
     InlineQueryResultVideo,
+    InlineQueryResultCachedPhoto,
+    InlineQueryResultCachedVideo,
     InlineKeyboardButton,
     InlineKeyboardMarkup,
 )
@@ -28,6 +30,11 @@ def who_have_keyboard(char_id: str) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup([
         [InlineKeyboardButton("Who Have It", callback_data=f"whohaveit_{char_id}")]
     ])
+
+
+def is_url(value: str) -> bool:
+    """Check if the value is a public HTTP/HTTPS URL."""
+    return isinstance(value, str) and (value.startswith("http://") or value.startswith("https://"))
 
 
 async def inlinequery(update: Update, context: CallbackContext) -> None:
@@ -110,35 +117,72 @@ async def inlinequery(update: Update, context: CallbackContext) -> None:
 
         kb = who_have_keyboard(char_id)
 
+        # ---------- VIDEO ----------
         if "vid_url" in character:
-            thumbnail_url = character.get("thum_url", "https://envs.sh/6Y3.jpg")
-            results.append(
-                InlineQueryResultVideo(
-                    id=f"{char_id}_{time.time()}",
-                    video_url=character["vid_url"],
-                    mime_type="video/mp4",
-                    thumbnail_url=thumbnail_url,
-                    title=str(character.get("name", "?")),
-                    description=(
-                        f"From: {character.get('anime', '?')} | "
-                        f"Rarity: {character.get('rarity', '?')}"
-                    ),
-                    caption=caption,
-                    parse_mode="HTML",
-                    reply_markup=kb,
-                )
+            vid = character["vid_url"]
+            title = str(character.get("name", "?"))
+            description = (
+                f"From: {character.get('anime', '?')} | "
+                f"Rarity: {character.get('rarity', '?')}"
             )
+
+            if is_url(vid):
+                # Public URL → normal Video result
+                thumbnail_url = character.get("thum_url", "https://envs.sh/6Y3.jpg")
+                results.append(
+                    InlineQueryResultVideo(
+                        id=f"{char_id}_{time.time()}",
+                        video_url=vid,
+                        mime_type="video/mp4",
+                        thumbnail_url=thumbnail_url,
+                        title=title,
+                        description=description,
+                        caption=caption,
+                        parse_mode="HTML",
+                        reply_markup=kb,
+                    )
+                )
+            else:
+                # Telegram file_id → CachedVideo
+                results.append(
+                    InlineQueryResultCachedVideo(
+                        id=f"{char_id}_{time.time()}",
+                        video_file_id=vid,
+                        title=title,
+                        description=description,
+                        caption=caption,
+                        parse_mode="HTML",
+                        reply_markup=kb,
+                    )
+                )
+
+        # ---------- PHOTO ----------
         elif "img_url" in character:
-            results.append(
-                InlineQueryResultPhoto(
-                    id=f"{char_id}_{time.time()}",
-                    photo_url=character["img_url"],
-                    thumbnail_url=character["img_url"],
-                    caption=caption,
-                    parse_mode="HTML",
-                    reply_markup=kb,
+            img = character["img_url"]
+
+            if is_url(img):
+                # Public URL → normal Photo result
+                results.append(
+                    InlineQueryResultPhoto(
+                        id=f"{char_id}_{time.time()}",
+                        photo_url=img,
+                        thumbnail_url=img,
+                        caption=caption,
+                        parse_mode="HTML",
+                        reply_markup=kb,
+                    )
                 )
-            )
+            else:
+                # Telegram file_id → CachedPhoto
+                results.append(
+                    InlineQueryResultCachedPhoto(
+                        id=f"{char_id}_{time.time()}",
+                        photo_file_id=img,
+                        caption=caption,
+                        parse_mode="HTML",
+                        reply_markup=kb,
+                    )
+                )
 
     await update.inline_query.answer(results, next_offset=next_offset, cache_time=5)
 
