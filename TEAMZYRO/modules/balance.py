@@ -13,7 +13,7 @@ from datetime import datetime, timedelta
 from pyrogram.types import InlineKeyboardMarkup, InlineKeyboardButton
 
 MARKET_URL = "https://t.me/slice_character_bot?startapp=market"
-DEALS_URL = "https://t.me/slice_character_bot?start=deal_310f96aee3e84b078080f2602daa1b33"
+DEALS_URL = "https://t.me/slice_character_bot?startapp=deal_310f96aee3e84b078080f2602daa1b33"
 
 def mini_app_button(url=MARKET_URL, label="✨ Open Marketplace"):
     return InlineKeyboardMarkup([[InlineKeyboardButton(label, url=url)]])
