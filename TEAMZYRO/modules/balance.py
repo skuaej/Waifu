@@ -10,10 +10,11 @@ from pyrogram.types import Message
 import html
 import time
 from datetime import datetime, timedelta
-from pyrogram.types import InlineKeyboardMarkup, InlineKeyboardButton
+from pyrogram.types import InlineKeyboardMarkup, InlineKeyboardButton, WebAppInfo
 
 MARKET_URL = "https://t.me/slice_character_bot?startapp=market"
 DEALS_URL = "https://t.me/slice_character_bot?startapp=deals"
+DEALS_WEBAPP_URL = "https://experienced-carlee-uhhy5-02c6726b.cloud.mistral.run/?view=deals"
 
 def mini_app_button(url=MARKET_URL, label="✨ Open Marketplace"):
     return InlineKeyboardMarkup([[InlineKeyboardButton(label, url=url)]])
@@ -148,9 +149,18 @@ async def today_deals(client: Client, message: Message):
         "✨ <b>Aryan’s Waifu Daily Deals</b>\n"
         "Open the website below to view today’s deals and your remaining claims."
     )
+    # In private chat, launch the Mini App directly so Telegram supplies initData.
+    # In groups, use the bot's Main Mini App deep link (WebApp buttons are private-chat only).
+    if message.chat.type == "private":
+        keyboard = InlineKeyboardMarkup([[
+            InlineKeyboardButton("✨ Open Daily Deals", web_app=WebAppInfo(url=DEALS_WEBAPP_URL))
+        ]])
+    else:
+        keyboard = mini_app_button(DEALS_URL, "✨ Open Daily Deals")
+
     await message.reply_text(
         text,
-        reply_markup=mini_app_button(DEALS_URL, "✨ Open Daily Deals"),
+        reply_markup=keyboard,
         parse_mode="html",
         reply_to_message_id=False,
     )
