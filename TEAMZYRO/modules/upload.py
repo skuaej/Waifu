@@ -191,18 +191,24 @@ async def migrate_character_images(client, message):
         if not downloaded or not os.path.isfile(downloaded):
             raise RuntimeError("Could not download forwarded photo")
 
-        # Save an archival copy to the alternate character channel and use
-        # the Bot API file_id returned by that channel for the catalogue.
+        # Main DB group is the canonical image source used by the Mini App.
+        main_id = int(DATABASE_ID) if str(DATABASE_ID).lstrip("-").isdigit() else DATABASE_ID
+        main_copy = await bot.send_photo(
+            chat_id=main_id,
+            photo=FSInputFile(downloaded),
+            caption=f"Character ID: {char_id} | {doc.get('name', 'Unknown')}"
+        )
+        bot_file_id = main_copy.photo[-1].file_id
+
+        # ALT_DATABASE_ID is archive-only: save a duplicate, but do not use
+        # its file_id for the Mini App image URL.
         if ALT_DATABASE_ID:
             alt_id = int(ALT_DATABASE_ID) if str(ALT_DATABASE_ID).lstrip("-").isdigit() else ALT_DATABASE_ID
-            archived = await bot.send_photo(
+            await bot.send_photo(
                 chat_id=alt_id,
                 photo=FSInputFile(downloaded),
                 caption=f"Character ID: {char_id} | {doc.get('name', 'Unknown')}"
             )
-            bot_file_id = archived.photo[-1].file_id
-        else:
-            bot_file_id = reply.photo[-1].file_id
 
         await collection.update_one(
             {"_id": doc["_id"]},
