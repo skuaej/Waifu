@@ -144,7 +144,7 @@ async def balance(client: Client, message: Message):
 @app.on_message(filters.command("todaydeals"))
 async def today_deals(client: Client, message: Message):
     text = (
-        "✨ <b>Aryan’s Waifu Daily Deals</b>\\n"
+        "✨ <b>Aryan’s Waifu Daily Deals</b>\n"
         "Open the website below to view today’s deals and your remaining claims."
     )
     await message.reply_text(
