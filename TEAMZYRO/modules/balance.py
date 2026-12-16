@@ -10,6 +10,12 @@ from pyrogram.types import Message
 import html
 import time
 from datetime import datetime, timedelta
+from pyrogram.types import InlineKeyboardMarkup, InlineKeyboardButton
+
+MINI_APP_URL = "https://experienced-carlee-uhhy5-02c6726b.cloud.mistral.run/"
+
+def mini_app_button():
+    return InlineKeyboardMarkup([[InlineKeyboardButton("✨ Open Waifu Website", url=MINI_APP_URL)]])
 
 # Lock system to prevent spam
 lock = {}
@@ -118,7 +124,7 @@ async def weekly_gift(client: Client, message: Message):
         f"💳 New Balance: {new_balance} coins"
     )
 
-@app.on_message(filters.command("balance"))
+@app.on_message(filters.command(["balance", "coins"]))
 async def balance(client: Client, message: Message):
     user_id = message.from_user.id
     
@@ -132,7 +138,21 @@ async def balance(client: Client, message: Message):
         f"{html.escape(message.from_user.first_name)} \n◈⌠ {user_balance} coins⌡\n"
         f"◈ ⌠ {user_tokens} Tokens⌡"
     )
-    await message.reply_text(response, reply_to_message_id=False)
+    await message.reply_text(response, reply_to_message_id=False, reply_markup=mini_app_button())
+
+
+@app.on_message(filters.command("todaydeals"))
+async def today_deals(client: Client, message: Message):
+    text = (
+        "✨ <b>Aryan’s Waifu Daily Deals</b>\\n"
+        "Open the website below to view today’s deals and your remaining claims."
+    )
+    await message.reply_text(
+        text,
+        reply_markup=mini_app_button(),
+        parse_mode="html",
+        reply_to_message_id=False,
+    )
 
 @app.on_message(filters.command("pay"))
 async def pay(client: Client, message: Message):
